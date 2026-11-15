@@ -475,6 +475,63 @@ void move_filter_mark_cut_source(obs_source_t *filter)
 	move_filter_mark_cut(obs_obj_get_data(filter));
 }
 
+static pthread_mutex_t instant_tick_mutex;
+static DARRAY(obs_source_t *) instant_tick_filters;
+
+/* runs at the start of each frame, before sources tick, so filters updated here pick the change up in the same frame */
+static void move_filter_instant_tick(void *param, float seconds)
+{
+	UNUSED_PARAMETER(param);
+	UNUSED_PARAMETER(seconds);
+	if (!instant_tick_filters.num)
+		return;
+
+	pthread_mutex_lock(&instant_tick_mutex);
+	DARRAY(obs_source_t *) filters = {0};
+	da_move(filters, instant_tick_filters);
+	pthread_mutex_unlock(&instant_tick_mutex);
+
+	for (size_t i = 0; i < filters.num; i++) {
+		obs_source_t *filter = filters.array[i];
+		struct move_filter *move_filter = obs_obj_get_data(filter);
+		if (!obs_source_removed(filter) && move_filter && move_filter->move_tick)
+			move_filter->move_tick(move_filter, 0.0f);
+		obs_source_release(filter);
+	}
+	da_free(filters);
+}
+
+void move_filter_instant_tick_init(void)
+{
+	pthread_mutex_init(&instant_tick_mutex, NULL);
+	da_init(instant_tick_filters);
+	obs_add_tick_callback(move_filter_instant_tick, NULL);
+}
+
+void move_filter_instant_tick_free(void)
+{
+	obs_remove_tick_callback(move_filter_instant_tick, NULL);
+	pthread_mutex_lock(&instant_tick_mutex);
+	for (size_t i = 0; i < instant_tick_filters.num; i++)
+		obs_source_release(instant_tick_filters.array[i]);
+	da_free(instant_tick_filters);
+	pthread_mutex_unlock(&instant_tick_mutex);
+	pthread_mutex_destroy(&instant_tick_mutex);
+}
+
+void move_filter_queue_instant_tick(obs_source_t *filter)
+{
+	if (!filter || obs_source_removed(filter) || !is_move_filter(obs_source_get_unversioned_id(filter)))
+		return;
+	struct move_filter *move_filter = obs_obj_get_data(filter);
+	if (!move_filter || !move_filter->move_tick || !move_filter->instant_on_cut)
+		return;
+	obs_source_t *ref = obs_source_get_ref(filter);
+	pthread_mutex_lock(&instant_tick_mutex);
+	da_push_back(instant_tick_filters, &ref);
+	pthread_mutex_unlock(&instant_tick_mutex);
+}
+
 void move_filter_add_trigger_options(obs_property_t *p)
 {
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.TransitionIn"), START_TRIGGER_TRANSITION_IN);
@@ -500,12 +557,12 @@ bool move_filter_start_internal(struct move_filter *move_filter)
 		}
 		return false;
 	}
-	move_filter->running_duration = 0.0f;
-	move_filter->moving = true;
-
 	const uint64_t cut_request_ns = move_filter->cut_request_ns;
 	move_filter->cut_request_ns = 0;
 	move_filter->cut_run = cut_request_ns && os_gettime_ns() - cut_request_ns < MOVE_CUT_REQUEST_WINDOW_NS;
+
+	move_filter->running_duration = 0.0f;
+	move_filter->moving = true;
 
 	if (move_filter->enabled_match_moving && !obs_source_enabled(move_filter->source)) {
 		move_filter->enabled = true;

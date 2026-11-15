@@ -274,6 +274,7 @@ struct move_filter {
 	uint64_t cut_request_ns;
 	bool cut_run;
 	void (*move_start)(void *data);
+	void (*move_tick)(void *data, float seconds);
 	obs_source_t *(*get_alternative_filter)(void *data, const char *name);
 };
 
@@ -286,6 +287,9 @@ bool move_filter_start_internal(struct move_filter *move_filter);
 void move_filter_stop(struct move_filter *move_filter);
 void move_filter_mark_cut(struct move_filter *move_filter);
 void move_filter_mark_cut_source(obs_source_t *filter);
+void move_filter_queue_instant_tick(obs_source_t *filter);
+void move_filter_instant_tick_init(void);
+void move_filter_instant_tick_free(void);
 void move_filter_add_trigger_options(obs_property_t *p);
 void move_filter_ended(struct move_filter *move_filter);
 bool move_filter_tick(struct move_filter *move_filter, float seconds, float *t);

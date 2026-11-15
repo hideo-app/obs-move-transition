@@ -329,10 +329,13 @@ static void move_source_swap_source_hide(void *data, calldata_t *call_data)
 	UNUSED_PARAMETER(call_data);
 }
 
+static void move_source_swap_tick(void *data, float seconds);
+
 static void *move_source_swap_create(obs_data_t *settings, obs_source_t *source)
 {
 	struct move_source_swap_info *move_source_swap = bzalloc(sizeof(struct move_source_swap_info));
 	move_filter_init(&move_source_swap->move_filter, source, (void (*)(void *))move_source_swap_start);
+	move_source_swap->move_filter.move_tick = move_source_swap_tick;
 	move_source_swap->move_filter.get_alternative_filter = move_source_swap_get_source;
 	obs_source_update(source, settings);
 	signal_handler_connect(obs_get_signal_handler(), "source_rename", move_source_swap_source_rename, move_source_swap);

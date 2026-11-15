@@ -3472,6 +3472,8 @@ static void move_filter_transition_trigger(obs_source_t *parent, obs_source_t *c
 		if (tp->cut)
 			move_filter_mark_cut(move_filter);
 		move_filter_start(move_filter);
+		if (tp->cut)
+			move_filter_queue_instant_tick(child);
 	}
 	if (move_filter->stop_trigger == tp->trigger)
 		move_filter_stop(move_filter);
@@ -3512,11 +3514,47 @@ static void move_transition_start_signal(void *data, calldata_t *calldata)
 	obs_source_release(scene_b);
 }
 
+static DARRAY(obs_weak_source_t *) move_signal_transitions;
+
+static void move_disconnect_transitions(void)
+{
+	for (size_t i = 0; i < move_signal_transitions.num; i++) {
+		obs_source_t *transition = obs_weak_source_get_source(move_signal_transitions.array[i]);
+		if (transition) {
+			signal_handler_disconnect(obs_source_get_signal_handler(transition), "transition_start",
+						  move_transition_start_signal, NULL);
+			obs_source_release(transition);
+		}
+		obs_weak_source_release(move_signal_transitions.array[i]);
+	}
+	da_resize(move_signal_transitions, 0);
+}
+
+/* frontend transitions are private sources, so they don't emit the global source_transition_start signal */
+static void move_connect_transitions(void)
+{
+	move_disconnect_transitions();
+	struct obs_frontend_source_list transitions = {0};
+	obs_frontend_get_transitions(&transitions);
+	for (size_t i = 0; i < transitions.sources.num; i++) {
+		obs_source_t *transition = transitions.sources.array[i];
+		signal_handler_connect(obs_source_get_signal_handler(transition), "transition_start", move_transition_start_signal,
+				       NULL);
+		obs_weak_source_t *weak = obs_source_get_weak_source(transition);
+		da_push_back(move_signal_transitions, &weak);
+	}
+	obs_frontend_source_list_free(&transitions);
+}
+
 void move_frontend_event(enum obs_frontend_event event, void *data)
 {
 	UNUSED_PARAMETER(data);
 	if (event == OBS_FRONTEND_EVENT_EXIT) {
 		move_exit = true;
+		move_disconnect_transitions();
+	} else if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING || event == OBS_FRONTEND_EVENT_TRANSITION_LIST_CHANGED ||
+		   event == OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED) {
+		move_connect_transitions();
 	}
 }
 
@@ -3527,6 +3565,7 @@ bool obs_module_load(void)
 	da_init(move_rendering);
 	da_init(move_render_filter_ids);
 	pthread_mutex_init(&udp_servers_mutex, NULL);
+	move_filter_instant_tick_init();
 	obs_register_source(&move_transition);
 	obs_register_source(&move_transition_override_filter);
 	obs_register_source(&move_source_filter);
@@ -3549,7 +3588,6 @@ bool obs_module_load(void)
 			 move_get_transition_filter_function, NULL);
 
 	obs_frontend_add_event_callback(move_frontend_event, NULL);
-	signal_handler_connect(obs_get_signal_handler(), "source_transition_start", move_transition_start_signal, NULL);
 	return true;
 }
 
@@ -3562,7 +3600,9 @@ void obs_module_post_load()
 void obs_module_unload()
 {
 	obs_frontend_remove_event_callback(move_frontend_event, NULL);
-	signal_handler_disconnect(obs_get_signal_handler(), "source_transition_start", move_transition_start_signal, NULL);
+	move_disconnect_transitions();
+	da_free(move_signal_transitions);
+	move_filter_instant_tick_free();
 	da_free(udp_servers);
 	da_free(move_rendering);
 	for (size_t i = 0; i < move_render_filter_ids.num; i++) {

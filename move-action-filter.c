@@ -476,12 +476,22 @@ static const char *move_action_get_name(void *type_data)
 	return obs_module_text("MoveActionFilter");
 }
 
+void move_action_execute(void *data);
+void move_action_tick(void *data, float seconds);
+
 void move_action_start(void *data)
 {
 	struct move_action_info *move_action = data;
 
 	if (!move_filter_start_internal(&move_action->move_filter))
 		return;
+
+	if (move_action->move_filter.cut_run && !move_action->move_filter.start_delay && obs_in_task_thread(OBS_TASK_UI)) {
+		/* run the start action now so the new scene is not rendered with the old state first */
+		move_action->start_action.cut_run = true;
+		move_action_execute(&move_action->start_action);
+		return;
+	}
 
 	move_action->start = true;
 }
@@ -531,6 +541,7 @@ static void *move_action_create(obs_data_t *settings, obs_source_t *source)
 {
 	struct move_action_info *move_action = bzalloc(sizeof(struct move_action_info));
 	move_filter_init(&move_action->move_filter, source, move_action_start);
+	move_action->move_filter.move_tick = move_action_tick;
 	move_action->start_action.hotkey_id = OBS_INVALID_HOTKEY_ID;
 	move_action->end_action.hotkey_id = OBS_INVALID_HOTKEY_ID;
 	move_action->start_action.reverse = &move_action->move_filter.reverse;
@@ -1549,9 +1560,11 @@ void move_action_execute(void *data)
 			obs_source_t *filter = source ? obs_source_get_filter_by_name(source, move_action->filter_name) : NULL;
 			if (filter) {
 
-				if (move_action->cut_run &&
-				    (move_action->enable == MOVE_ACTION_ENABLE ||
-				     (move_action->enable == MOVE_ACTION_TOGGLE && !obs_source_enabled(filter))))
+				const bool cut_enable =
+					move_action->cut_run &&
+					(move_action->enable == MOVE_ACTION_ENABLE ||
+					 (move_action->enable == MOVE_ACTION_TOGGLE && !obs_source_enabled(filter)));
+				if (cut_enable)
 					move_filter_mark_cut_source(filter);
 
 				if (move_action->enable == MOVE_ACTION_TOGGLE) {
@@ -1563,6 +1576,8 @@ void move_action_execute(void *data)
 					if (obs_source_enabled(filter))
 						obs_source_set_enabled(filter, false);
 				}
+				if (cut_enable)
+					move_filter_queue_instant_tick(filter);
 				obs_source_release(filter);
 			}
 			obs_source_release(source);

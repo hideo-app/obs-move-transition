@@ -622,10 +622,13 @@ obs_source_t *move_source_get_source(void *data, const char *name)
 	return obs_source_get_filter_by_name(source, name);
 }
 
+void move_source_tick(void *data, float seconds);
+
 static void *move_source_create(obs_data_t *settings, obs_source_t *source)
 {
 	struct move_source_info *move_source = bzalloc(sizeof(struct move_source_info));
 	move_filter_init(&move_source->move_filter, source, (void (*)(void *))move_source_start);
+	move_source->move_filter.move_tick = move_source_tick;
 	move_source->move_filter.get_alternative_filter = move_source_get_source;
 	obs_source_update(source, settings);
 	signal_handler_connect(obs_get_signal_handler(), "source_rename", move_source_source_rename, move_source);
