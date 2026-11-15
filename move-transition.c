@@ -3454,6 +3454,64 @@ static void move_get_transition_filter_function(void *data, calldata_t *calldata
 
 bool move_exit = false;
 
+struct move_transition_trigger_param {
+	uint32_t trigger;
+	bool cut;
+};
+
+static void move_filter_transition_trigger(obs_source_t *parent, obs_source_t *child, void *param)
+{
+	UNUSED_PARAMETER(parent);
+	struct move_transition_trigger_param *tp = param;
+	if (obs_source_removed(child) || !is_move_filter(obs_source_get_unversioned_id(child)))
+		return;
+	struct move_filter *move_filter = (struct move_filter *)obs_obj_get_data(child);
+	if (!move_filter)
+		return;
+	if (move_filter->start_trigger == tp->trigger) {
+		if (tp->cut)
+			move_filter_mark_cut(move_filter);
+		move_filter_start(move_filter);
+	}
+	if (move_filter->stop_trigger == tp->trigger)
+		move_filter_stop(move_filter);
+}
+
+static void move_transition_start_signal(void *data, calldata_t *calldata)
+{
+	UNUSED_PARAMETER(data);
+	if (move_exit)
+		return;
+	obs_source_t *transition = calldata_ptr(calldata, "source");
+	if (!transition || obs_source_get_type(transition) != OBS_SOURCE_TYPE_TRANSITION)
+		return;
+
+	/* ignore the private transitions used for moving items */
+	obs_source_t *output = obs_get_output_source(0);
+	const bool program = output == transition;
+	obs_source_release(output);
+	if (!program)
+		return;
+
+	const char *id = obs_source_get_unversioned_id(transition);
+	const bool cut = id && strcmp(id, "cut_transition") == 0;
+
+	obs_source_t *scene_a = obs_transition_get_source(transition, OBS_TRANSITION_SOURCE_A);
+	obs_source_t *scene_b = obs_transition_get_source(transition, OBS_TRANSITION_SOURCE_B);
+
+	if (scene_a && scene_a != scene_b) {
+		struct move_transition_trigger_param tp = {START_TRIGGER_TRANSITION_OUT, cut};
+		obs_source_enum_filters(scene_a, move_filter_transition_trigger, &tp);
+	}
+	if (scene_b) {
+		struct move_transition_trigger_param tp = {START_TRIGGER_TRANSITION_IN, cut};
+		obs_source_enum_filters(scene_b, move_filter_transition_trigger, &tp);
+	}
+
+	obs_source_release(scene_a);
+	obs_source_release(scene_b);
+}
+
 void move_frontend_event(enum obs_frontend_event event, void *data)
 {
 	UNUSED_PARAMETER(data);
@@ -3491,6 +3549,7 @@ bool obs_module_load(void)
 			 move_get_transition_filter_function, NULL);
 
 	obs_frontend_add_event_callback(move_frontend_event, NULL);
+	signal_handler_connect(obs_get_signal_handler(), "source_transition_start", move_transition_start_signal, NULL);
 	return true;
 }
 
@@ -3503,6 +3562,7 @@ void obs_module_post_load()
 void obs_module_unload()
 {
 	obs_frontend_remove_event_callback(move_frontend_event, NULL);
+	signal_handler_disconnect(obs_get_signal_handler(), "source_transition_start", move_transition_start_signal, NULL);
 	da_free(udp_servers);
 	da_free(move_rendering);
 	for (size_t i = 0; i < move_render_filter_ids.num; i++) {

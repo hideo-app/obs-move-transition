@@ -126,6 +126,7 @@
 #define S_AUDIO_FADE "audio_fade"
 #define S_AUDIO_FADE_PERCENT "audio_fade_percent"
 #define S_ENABLED_MATCH_MOVING "enabled_match_moving"
+#define S_INSTANT_ON_CUT "instant_on_cut"
 #define S_MATCH_SOURCE "match_source"
 
 #define NO_OVERRIDE (-1)
@@ -176,6 +177,8 @@
 #define START_TRIGGER_MOVE_IN 15
 #define START_TRIGGER_MOVE_OUT 16
 #define START_TRIGGER_UDP 17
+#define START_TRIGGER_TRANSITION_IN 18
+#define START_TRIGGER_TRANSITION_OUT 19
 
 #define MOVE_VALUE_UNKNOWN 0
 #define MOVE_VALUE_INT 1
@@ -267,6 +270,9 @@ struct move_filter {
 	long long next_move_on;
 	bool reverse;
 	bool enabled_match_moving;
+	bool instant_on_cut;
+	uint64_t cut_request_ns;
+	bool cut_run;
 	void (*move_start)(void *data);
 	obs_source_t *(*get_alternative_filter)(void *data, const char *name);
 };
@@ -278,6 +284,9 @@ void move_filter_update(struct move_filter *move_filter, obs_data_t *settings);
 void move_filter_start(struct move_filter *move_filter);
 bool move_filter_start_internal(struct move_filter *move_filter);
 void move_filter_stop(struct move_filter *move_filter);
+void move_filter_mark_cut(struct move_filter *move_filter);
+void move_filter_mark_cut_source(obs_source_t *filter);
+void move_filter_add_trigger_options(obs_property_t *p);
 void move_filter_ended(struct move_filter *move_filter);
 bool move_filter_tick(struct move_filter *move_filter, float seconds, float *t);
 void move_filter_properties(struct move_filter *move_filter, obs_properties_t *ppts);

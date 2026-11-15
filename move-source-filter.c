@@ -1040,6 +1040,8 @@ static obs_properties_t *move_source_properties(void *data)
 	group = obs_properties_create();
 
 	p = obs_properties_add_bool(group, S_ENABLED_MATCH_MOVING, obs_module_text("EnabledMatchMoving"));
+	p = obs_properties_add_bool(group, S_INSTANT_ON_CUT, obs_module_text("InstantOnCut"));
+	obs_property_set_long_description(p, obs_module_text("InstantOnCut.Description"));
 
 	p = obs_properties_add_list(group, S_START_TRIGGER, obs_module_text("StartTrigger"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
@@ -1060,6 +1062,7 @@ static obs_properties_t *move_source_properties(void *data)
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveMatch"), START_TRIGGER_MOVE_MATCH);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveIn"), START_TRIGGER_MOVE_IN);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveOut"), START_TRIGGER_MOVE_OUT);
+	move_filter_add_trigger_options(p);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.Udp"), START_TRIGGER_UDP);
 
 	obs_property_set_modified_callback2(p, move_filter_start_trigger_changed, data);
@@ -1085,6 +1088,7 @@ static obs_properties_t *move_source_properties(void *data)
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveMatch"), START_TRIGGER_MOVE_MATCH);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveIn"), START_TRIGGER_MOVE_IN);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveOut"), START_TRIGGER_MOVE_OUT);
+	move_filter_add_trigger_options(p);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.Udp"), START_TRIGGER_UDP);
 	obs_property_set_modified_callback2(p, move_filter_stop_trigger_changed, data);
 

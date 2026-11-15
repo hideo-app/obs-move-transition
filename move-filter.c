@@ -3,6 +3,7 @@
 #include <util/dstr.h>
 #include <util/darray.h>
 #include <util/threading.h>
+#include <util/platform.h>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -321,6 +322,7 @@ void move_filter_update(struct move_filter *move_filter, obs_data_t *settings)
 		}
 	}
 	move_filter->enabled_match_moving = obs_data_get_bool(settings, S_ENABLED_MATCH_MOVING);
+	move_filter->instant_on_cut = obs_data_get_bool(settings, S_INSTANT_ON_CUT);
 	if (move_filter->enabled_match_moving && !move_filter->moving && obs_source_enabled(move_filter->source))
 		move_filter_start(move_filter);
 
@@ -458,6 +460,27 @@ void move_filter_update(struct move_filter *move_filter, obs_data_t *settings)
 	move_filter->next_move_on = obs_data_get_int(settings, S_NEXT_MOVE_ON);
 }
 
+#define MOVE_CUT_REQUEST_WINDOW_NS (500ULL * 1000000ULL)
+
+void move_filter_mark_cut(struct move_filter *move_filter)
+{
+	if (move_filter)
+		move_filter->cut_request_ns = os_gettime_ns();
+}
+
+void move_filter_mark_cut_source(obs_source_t *filter)
+{
+	if (!filter || obs_source_removed(filter) || !is_move_filter(obs_source_get_unversioned_id(filter)))
+		return;
+	move_filter_mark_cut(obs_obj_get_data(filter));
+}
+
+void move_filter_add_trigger_options(obs_property_t *p)
+{
+	obs_property_list_add_int(p, obs_module_text("StartTrigger.TransitionIn"), START_TRIGGER_TRANSITION_IN);
+	obs_property_list_add_int(p, obs_module_text("StartTrigger.TransitionOut"), START_TRIGGER_TRANSITION_OUT);
+}
+
 void move_filter_start(struct move_filter *move_filter)
 {
 	move_filter->move_start(move_filter);
@@ -480,6 +503,10 @@ bool move_filter_start_internal(struct move_filter *move_filter)
 	move_filter->running_duration = 0.0f;
 	move_filter->moving = true;
 
+	const uint64_t cut_request_ns = move_filter->cut_request_ns;
+	move_filter->cut_request_ns = 0;
+	move_filter->cut_run = cut_request_ns && os_gettime_ns() - cut_request_ns < MOVE_CUT_REQUEST_WINDOW_NS;
+
 	if (move_filter->enabled_match_moving && !obs_source_enabled(move_filter->source)) {
 		move_filter->enabled = true;
 		obs_source_set_enabled(move_filter->source, true);
@@ -496,6 +523,8 @@ bool move_filter_start_internal(struct move_filter *move_filter)
 
 			if (filter) {
 				if (!obs_source_removed(filter) && is_move_filter(obs_source_get_unversioned_id(filter))) {
+					if (move_filter->cut_run)
+						move_filter_mark_cut(obs_obj_get_data(filter));
 					move_filter_start(obs_obj_get_data(filter));
 				}
 				obs_source_release(filter);
@@ -528,8 +557,11 @@ extern void move_filter_ended(struct move_filter *move_filter)
 	    (!move_filter->filter_name || strcmp(move_filter->filter_name, move_filter->next_move_name) != 0)) {
 		if (strcmp(move_filter->next_move_name, NEXT_MOVE_REVERSE) == 0) {
 			move_filter->reverse = !move_filter->reverse;
-			if (move_filter->reverse)
+			if (move_filter->reverse) {
+				if (move_filter->cut_run)
+					move_filter_mark_cut(move_filter);
 				move_filter_start(move_filter);
+			}
 		} else {
 			obs_source_t *parent = obs_filter_get_parent(move_filter->source);
 			if (parent) {
@@ -541,6 +573,8 @@ extern void move_filter_ended(struct move_filter *move_filter)
 
 				if (filter) {
 					if (!obs_source_removed(filter) && is_move_filter(obs_source_get_unversioned_id(filter))) {
+						if (move_filter->cut_run)
+							move_filter_mark_cut(obs_obj_get_data(filter));
 						move_filter_start(obs_obj_get_data(filter));
 					}
 
@@ -595,6 +629,14 @@ bool move_filter_tick(struct move_filter *move_filter, float seconds, float *tp)
 	}
 	if (!move_filter->moving || !enabled)
 		return false;
+
+	if (move_filter->cut_run && move_filter->instant_on_cut && !move_filter->holding) {
+		move_filter->running_duration =
+			(float)(move_filter->start_delay + move_filter->duration + move_filter->end_delay) / 1000.0f;
+		move_filter->moving = false;
+		*tp = move_filter->reverse ? 0.0f : 1.0f;
+		return true;
+	}
 
 	move_filter->running_duration += seconds;
 	if (move_filter->running_duration * 1000.0f < (move_filter->reverse ? move_filter->end_delay : move_filter->start_delay)) {
@@ -700,6 +742,8 @@ void move_filter_properties(struct move_filter *move_filter, obs_properties_t *p
 	prop_list_add_easing_functions(p);
 
 	p = obs_properties_add_bool(ppts, S_ENABLED_MATCH_MOVING, obs_module_text("EnabledMatchMoving"));
+	p = obs_properties_add_bool(ppts, S_INSTANT_ON_CUT, obs_module_text("InstantOnCut"));
+	obs_property_set_long_description(p, obs_module_text("InstantOnCut.Description"));
 
 	p = obs_properties_add_list(ppts, S_START_TRIGGER, obs_module_text("StartTrigger"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
@@ -714,6 +758,7 @@ void move_filter_properties(struct move_filter *move_filter, obs_properties_t *p
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveMatch"), START_TRIGGER_MOVE_MATCH);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveIn"), START_TRIGGER_MOVE_IN);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveOut"), START_TRIGGER_MOVE_OUT);
+	move_filter_add_trigger_options(p);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.Udp"), START_TRIGGER_UDP);
 
 	obs_property_set_modified_callback2(p, move_filter_start_trigger_changed, move_filter);
@@ -733,6 +778,7 @@ void move_filter_properties(struct move_filter *move_filter, obs_properties_t *p
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveMatch"), START_TRIGGER_MOVE_MATCH);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveIn"), START_TRIGGER_MOVE_IN);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveOut"), START_TRIGGER_MOVE_OUT);
+	move_filter_add_trigger_options(p);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.Udp"), START_TRIGGER_UDP);
 
 	obs_property_set_modified_callback2(p, move_filter_stop_trigger_changed, move_filter);

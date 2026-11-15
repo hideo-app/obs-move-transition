@@ -38,6 +38,7 @@
 
 struct move_action_action {
 	bool *reverse;
+	bool cut_run;
 	char *canvas_name;
 	char *scene_name;
 	char *sceneitem_name;
@@ -1394,6 +1395,8 @@ static obs_properties_t *move_action_properties(void *data)
 	p = obs_properties_add_group(ppts, "end_action", obs_module_text("EndAction"), OBS_GROUP_NORMAL, end_action);
 
 	p = obs_properties_add_bool(ppts, S_ENABLED_MATCH_MOVING, obs_module_text("EnabledMatchMoving"));
+	p = obs_properties_add_bool(ppts, S_INSTANT_ON_CUT, obs_module_text("InstantOnCut"));
+	obs_property_set_long_description(p, obs_module_text("InstantOnCut.Description"));
 
 	p = obs_properties_add_list(ppts, S_START_TRIGGER, obs_module_text("StartTrigger"), OBS_COMBO_TYPE_LIST,
 				    OBS_COMBO_FORMAT_INT);
@@ -1408,6 +1411,7 @@ static obs_properties_t *move_action_properties(void *data)
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveMatch"), START_TRIGGER_MOVE_MATCH);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveIn"), START_TRIGGER_MOVE_IN);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveOut"), START_TRIGGER_MOVE_OUT);
+	move_filter_add_trigger_options(p);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.Udp"), START_TRIGGER_UDP);
 
 	obs_property_set_modified_callback2(p, move_filter_start_trigger_changed, data);
@@ -1427,6 +1431,7 @@ static obs_properties_t *move_action_properties(void *data)
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveMatch"), START_TRIGGER_MOVE_MATCH);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveIn"), START_TRIGGER_MOVE_IN);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.MoveOut"), START_TRIGGER_MOVE_OUT);
+	move_filter_add_trigger_options(p);
 	obs_property_list_add_int(p, obs_module_text("StartTrigger.Udp"), START_TRIGGER_UDP);
 	obs_property_set_modified_callback2(p, move_filter_stop_trigger_changed, data);
 
@@ -1543,6 +1548,11 @@ void move_action_execute(void *data)
 			obs_source_t *source = obs_get_source_by_name(move_action->source_name);
 			obs_source_t *filter = source ? obs_source_get_filter_by_name(source, move_action->filter_name) : NULL;
 			if (filter) {
+
+				if (move_action->cut_run &&
+				    (move_action->enable == MOVE_ACTION_ENABLE ||
+				     (move_action->enable == MOVE_ACTION_TOGGLE && !obs_source_enabled(filter))))
+					move_filter_mark_cut_source(filter);
 
 				if (move_action->enable == MOVE_ACTION_TOGGLE) {
 					obs_source_set_enabled(filter, !obs_source_enabled(filter));
@@ -1741,6 +1751,8 @@ void move_action_tick(void *data, float seconds)
 	}
 	if (!move_filter_tick(&move_action->move_filter, seconds, &t))
 		return;
+	move_action->start_action.cut_run = move_action->move_filter.cut_run;
+	move_action->end_action.cut_run = move_action->move_filter.cut_run;
 	if (move_action->start) {
 		move_action->start = false;
 		obs_queue_task(OBS_TASK_UI, move_action_execute, &move_action->start_action, false);
