@@ -306,4 +306,10 @@ void move_filter_hide(void *data);
 void prop_list_add_easings(obs_property_t *p);
 void prop_list_add_easing_functions(obs_property_t *p);
 void prop_list_add_move_source_filter(obs_source_t *parent, obs_source_t *child, void *data);
-bool get_scene_override_position(obs_sceneitem_t *item, bool appearing, struct vec2 *pos);
+struct scene_override_info {
+	bool has_pos;
+	struct vec2 pos;
+	bool has_zoom;
+	float zoom; /* 1.0 = no zoom, like move_item.zoom */
+};
+bool get_scene_override(obs_sceneitem_t *item, bool appearing, struct scene_override_info *info);

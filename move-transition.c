@@ -2979,10 +2979,17 @@ static void move_start_init(struct move_info *move, bool in_graphics)
 		obs_data_release(settings_a);
 		obs_data_release(settings_b);
 		item->custom_position = false;
-		if (!item->move_scene && !item->item_a && item->item_b) {
-			item->custom_position = get_scene_override_position(item->item_b, true, &item->custom_pos);
-		} else if (!item->move_scene && item->item_a && !item->item_b) {
-			item->custom_position = get_scene_override_position(item->item_a, false, &item->custom_pos);
+		if (!item->move_scene && (!item->item_a != !item->item_b)) {
+			struct scene_override_info info;
+			bool appearing = item->item_b != NULL;
+			if (get_scene_override(appearing ? item->item_b : item->item_a, appearing, &info)) {
+				if (info.has_pos) {
+					item->custom_position = true;
+					item->custom_pos = info.pos;
+				}
+				if (info.has_zoom)
+					item->zoom = info.zoom;
+			}
 		}
 		if (!item->transition_name && !item->move_scene && !item->item_a && item->item_b && move->transition_in &&
 		    strlen(move->transition_in)) {
