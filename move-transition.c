@@ -2961,7 +2961,7 @@ static void move_start_init(struct move_info *move, bool in_graphics)
 			}
 			const char *move_start = ((item->item_a && item->item_b) || item->move_scene)
 							 ? obs_data_get_string(settings_b, S_START_MOVE_MATCH_TO)
-							 : obs_data_get_string(settings_a, S_START_MOVE_IN);
+							 : obs_data_get_string(settings_b, S_START_MOVE_IN);
 			if (move_start && strlen(move_start)) {
 				sceneitem_start_move(item->item_b, move_start);
 			}
