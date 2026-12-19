@@ -45,6 +45,7 @@ endif()
 target_sources(${PROJECT_NAME} PRIVATE
 	move-transition.c
 	move-transition-override-filter.c
+	move-transition-scene-override-filter.c
 	move-filter.c
 	move-source-filter.c
 	move-source-swap-filter.c

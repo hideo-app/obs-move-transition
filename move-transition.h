@@ -12,6 +12,7 @@
 #define MOVE_ACTION_FILTER_ID "move_action_filter"
 #define MOVE_AUDIO_ACTION_FILTER_ID "move_audio_action_filter"
 #define MOVE_DIRECTSHOW_FILTER_ID "move_directshow_filter"
+#define MOVE_TRANSITION_SCENE_OVERRIDE_FILTER_ID "move_transition_scene_override_filter"
 
 #define PLUGIN_INFO                                                                                                     \
 	"<a href=\"https://obsproject.com/forum/resources/move-transition.913/\">Move Transition</a> (" PROJECT_VERSION \
@@ -305,3 +306,4 @@ void move_filter_hide(void *data);
 void prop_list_add_easings(obs_property_t *p);
 void prop_list_add_easing_functions(obs_property_t *p);
 void prop_list_add_move_source_filter(obs_source_t *parent, obs_source_t *child, void *data);
+bool get_scene_override_position(obs_sceneitem_t *item, bool appearing, struct vec2 *pos);

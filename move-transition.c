@@ -84,6 +84,8 @@ struct move_item {
 	struct obs_sceneitem_crop bounds_crop_b;
 	bool move_filter_a;
 	bool move_filter_b;
+	bool custom_position;
+	struct vec2 custom_pos;
 };
 
 static const struct {
@@ -1359,7 +1361,11 @@ bool render2_item(struct move_info *move, struct move_item *item)
 		}
 	} else {
 		uint32_t alignment = obs_sceneitem_get_alignment(scene_item);
-		if (item->position & POS_CENTER) {
+		if (item->custom_position) {
+			pos_a = item->custom_pos;
+			if (item->zoom != 1.0f)
+				pos_subtract_center(&pos_a, alignment, original_cx, original_cy);
+		} else if (item->position & POS_CENTER) {
 			vec2_set(&pos_a, (float)canvas_width / 2.0f, (float)canvas_height / 2.0f);
 			if (item->zoom == 1.0f)
 				pos_add_center(&pos_a, alignment, cx, cy);
@@ -1396,7 +1402,11 @@ bool render2_item(struct move_info *move, struct move_item *item)
 		}
 	} else {
 		uint32_t alignment = obs_sceneitem_get_alignment(scene_item);
-		if (item->position & POS_CENTER) {
+		if (item->custom_position) {
+			pos_b = item->custom_pos;
+			if (item->zoom != 1.0f)
+				pos_subtract_center(&pos_b, alignment, original_cx, original_cy);
+		} else if (item->position & POS_CENTER) {
 			vec2_set(&pos_b, (float)canvas_width / 2.0f, (float)canvas_height / 2.0f);
 			if (item->zoom == 1.0f)
 				pos_add_center(&pos_b, alignment, cx, cy);
@@ -2968,6 +2978,12 @@ static void move_start_init(struct move_info *move, bool in_graphics)
 		}
 		obs_data_release(settings_a);
 		obs_data_release(settings_b);
+		item->custom_position = false;
+		if (!item->move_scene && !item->item_a && item->item_b) {
+			item->custom_position = get_scene_override_position(item->item_b, true, &item->custom_pos);
+		} else if (!item->move_scene && item->item_a && !item->item_b) {
+			item->custom_position = get_scene_override_position(item->item_a, false, &item->custom_pos);
+		}
 		if (!item->transition_name && !item->move_scene && !item->item_a && item->item_b && move->transition_in &&
 		    strlen(move->transition_in)) {
 
@@ -3331,6 +3347,7 @@ MODULE_EXPORT const char *obs_module_name(void)
 }
 
 extern struct obs_source_info move_transition_override_filter;
+extern struct obs_source_info move_transition_scene_override_filter;
 extern struct obs_source_info move_source_filter;
 extern struct obs_source_info move_source_swap_filter;
 extern struct obs_source_info move_value_filter;
@@ -3568,6 +3585,7 @@ bool obs_module_load(void)
 	move_filter_instant_tick_init();
 	obs_register_source(&move_transition);
 	obs_register_source(&move_transition_override_filter);
+	obs_register_source(&move_transition_scene_override_filter);
 	obs_register_source(&move_source_filter);
 	obs_register_source(&move_source_swap_filter);
 	obs_register_source(&move_value_filter);
