@@ -971,20 +971,16 @@ void move_get_draw_transform(const obs_sceneitem_t *item, bool flip_horizontal, 
 		scale.x = scale.x * -1.0f;
 		if (bt != OBS_BOUNDS_NONE)
 			origin.x += width_diff;
-		else if (align & OBS_ALIGN_RIGHT)
-			origin.x -= (float)cx;
-		else if (align & OBS_ALIGN_LEFT)
-			origin.x += (float)cx;
+		else
+			origin.x -= (float)(int)cx;
 	}
 
 	if (scale.y < 0.0f && flip_vertical) {
 		scale.y = scale.y * -1.0f;
 		if (bt != OBS_BOUNDS_NONE)
 			origin.y += height_diff;
-		else if (align & OBS_ALIGN_BOTTOM)
-			origin.y -= (float)cy;
-		else if ((align & OBS_ALIGN_TOP) == 0)
-			origin.y += (float)cy;
+		else
+			origin.y -= (float)(int)cy;
 	}
 
 	matrix4_identity(transform);
