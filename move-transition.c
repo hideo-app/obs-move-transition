@@ -2981,6 +2981,10 @@ static void move_start_init(struct move_info *move, bool in_graphics)
 				}
 				if (info.has_zoom)
 					item->zoom = info.zoom;
+				if (info.has_transition) {
+					bfree(item->transition_name);
+					item->transition_name = bstrdup(info.transition);
+				}
 			}
 		}
 		if (!item->transition_name && !item->move_scene && !item->item_a && item->item_b && move->transition_in &&

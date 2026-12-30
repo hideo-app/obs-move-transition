@@ -16,7 +16,9 @@
  *   entry_<n>_out       bool   override disappearing position
  *   entry_<n>_out_x/_y  float
  *   entry_<n>_<dir>_zoom_on  bool   override zoom (dir = in / out)
- *   entry_<n>_<dir>_zoom     float  zoom percentage, like the transition's Zoom
+ *   entry_<n>_<dir>_zoom     float  zoom percentage, like the transition's Zoom (default 100)
+ *   entry_<n>_<dir>_transition_on  bool    override the transition (fade)
+ *   entry_<n>_<dir>_transition     string  transition name, "None" = no transition (default)
  */
 
 #define MAX_ENTRIES 32
@@ -40,8 +42,11 @@ static void entry_dir_key(char *buf, size_t size, long long idx, const char *dir
 }
 
 /* Per-direction keys of an entry, by type. */
-static const char *dir_bool_suffixes[] = {"", "_zoom_on"};
+static const char *dir_bool_suffixes[] = {"", "_zoom_on", "_transition_on"};
 static const char *dir_double_suffixes[] = {"_x", "_y", "_zoom"};
+static const char *dir_string_suffixes[] = {"_transition"};
+
+#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
 
 static void entry_copy(obs_data_t *settings, long long to, long long from)
 {
@@ -55,10 +60,15 @@ static void entry_copy(obs_data_t *settings, long long to, long long from)
 			entry_dir_key(kf, sizeof(kf), from, directions[d], dir_bool_suffixes[s]);
 			obs_data_set_bool(settings, kt, obs_data_get_bool(settings, kf));
 		}
-		for (size_t s = 0; s < sizeof(dir_double_suffixes) / sizeof(dir_double_suffixes[0]); s++) {
+		for (size_t s = 0; s < ARRAY_LEN(dir_double_suffixes); s++) {
 			entry_dir_key(kt, sizeof(kt), to, directions[d], dir_double_suffixes[s]);
 			entry_dir_key(kf, sizeof(kf), from, directions[d], dir_double_suffixes[s]);
 			obs_data_set_double(settings, kt, obs_data_get_double(settings, kf));
+		}
+		for (size_t s = 0; s < ARRAY_LEN(dir_string_suffixes); s++) {
+			entry_dir_key(kt, sizeof(kt), to, directions[d], dir_string_suffixes[s]);
+			entry_dir_key(kf, sizeof(kf), from, directions[d], dir_string_suffixes[s]);
+			obs_data_set_string(settings, kt, obs_data_get_string(settings, kf));
 		}
 	}
 }
@@ -73,8 +83,12 @@ static void entry_clear(obs_data_t *settings, long long idx)
 			entry_dir_key(key, sizeof(key), idx, directions[d], dir_bool_suffixes[s]);
 			obs_data_erase(settings, key);
 		}
-		for (size_t s = 0; s < sizeof(dir_double_suffixes) / sizeof(dir_double_suffixes[0]); s++) {
+		for (size_t s = 0; s < ARRAY_LEN(dir_double_suffixes); s++) {
 			entry_dir_key(key, sizeof(key), idx, directions[d], dir_double_suffixes[s]);
+			obs_data_erase(settings, key);
+		}
+		for (size_t s = 0; s < ARRAY_LEN(dir_string_suffixes); s++) {
+			entry_dir_key(key, sizeof(key), idx, directions[d], dir_string_suffixes[s]);
 			obs_data_erase(settings, key);
 		}
 	}
@@ -382,8 +396,10 @@ static bool scene_override_list_add_item(obs_scene_t *scene, obs_sceneitem_t *it
 	return true;
 }
 
+void prop_list_add_transitions(obs_property_t *p);
+
 static void scene_override_add_direction(obs_properties_t *entry, long long idx, const char *dir, const char *label,
-					 const char *zoom_label)
+					 const char *zoom_label, const char *transition_label)
 {
 	char key[64];
 	obs_properties_t *group = obs_properties_create();
@@ -417,6 +433,26 @@ static void scene_override_add_direction(obs_properties_t *entry, long long idx,
 	obs_property_float_set_suffix(p, "%");
 	entry_dir_key(key, sizeof(key), idx, dir, "_zoom_on");
 	obs_properties_add_group(entry, key, obs_module_text(zoom_label), OBS_GROUP_CHECKABLE, group);
+
+	group = obs_properties_create();
+	entry_dir_key(key, sizeof(key), idx, dir, "_transition");
+	p = obs_properties_add_list(group, key, obs_module_text("Transition"), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	prop_list_add_transitions(p);
+	entry_dir_key(key, sizeof(key), idx, dir, "_transition_on");
+	obs_properties_add_group(entry, key, obs_module_text(transition_label), OBS_GROUP_CHECKABLE, group);
+}
+
+static void scene_override_filter_defaults(obs_data_t *settings)
+{
+	char key[64];
+	for (long long i = 1; i <= MAX_ENTRIES; i++) {
+		for (size_t d = 0; d < 2; d++) {
+			entry_dir_key(key, sizeof(key), i, directions[d], "_zoom");
+			obs_data_set_default_double(settings, key, 100.0);
+			entry_dir_key(key, sizeof(key), i, directions[d], "_transition");
+			obs_data_set_default_string(settings, key, "None");
+		}
+	}
 }
 
 static obs_properties_t *scene_override_filter_properties(void *data)
@@ -445,8 +481,9 @@ static obs_properties_t *scene_override_filter_properties(void *data)
 		obs_scene_enum_items(scene, scene_override_list_add_item, p);
 		obs_property_set_modified_callback2(p, scene_override_source_changed, filter);
 
-		scene_override_add_direction(entry, i, "in", "AppearingPosition", "AppearingZoom");
-		scene_override_add_direction(entry, i, "out", "DisappearingPosition", "DisappearingZoom");
+		scene_override_add_direction(entry, i, "in", "AppearingPosition", "AppearingZoom", "AppearingTransition");
+		scene_override_add_direction(entry, i, "out", "DisappearingPosition", "DisappearingZoom",
+					     "DisappearingTransition");
 
 		entry_key(key, sizeof(key), i, "_remove");
 		obs_properties_add_button(entry, key, obs_module_text("RemoveSource"), scene_override_remove_clicked);
@@ -485,7 +522,7 @@ static void scene_override_lookup_filter(obs_source_t *parent, obs_source_t *chi
 	UNUSED_PARAMETER(parent);
 	struct scene_override_lookup *lookup = param;
 	struct scene_override_info *info = lookup->info;
-	if ((info->has_pos && info->has_zoom) || !obs_source_enabled(child))
+	if ((info->has_pos && info->has_zoom && info->has_transition) || !obs_source_enabled(child))
 		return;
 	if (strcmp(obs_source_get_unversioned_id(child), MOVE_TRANSITION_SCENE_OVERRIDE_FILTER_ID) != 0)
 		return;
@@ -512,6 +549,14 @@ static void scene_override_lookup_filter(obs_source_t *parent, obs_source_t *chi
 			entry_dir_key(key, sizeof(key), i, lookup->dir, "_zoom");
 			info->zoom = (float)obs_data_get_double(settings, key) / 100.0f;
 		}
+		entry_dir_key(key, sizeof(key), i, lookup->dir, "_transition_on");
+		if (!info->has_transition && obs_data_get_bool(settings, key)) {
+			info->has_transition = true;
+			entry_dir_key(key, sizeof(key), i, lookup->dir, "_transition");
+			const char *transition = obs_data_get_string(settings, key);
+			snprintf(info->transition, sizeof(info->transition), "%s",
+				 transition && strlen(transition) ? transition : "None");
+		}
 	}
 	obs_data_release(settings);
 }
@@ -532,7 +577,7 @@ bool get_scene_override(obs_sceneitem_t *item, bool appearing, struct scene_over
 		.info = info,
 	};
 	obs_source_enum_filters(obs_scene_get_source(scene), scene_override_lookup_filter, &lookup);
-	return info->has_pos || info->has_zoom;
+	return info->has_pos || info->has_zoom || info->has_transition;
 }
 
 struct obs_source_info move_transition_scene_override_filter = {
@@ -543,5 +588,6 @@ struct obs_source_info move_transition_scene_override_filter = {
 	.create = scene_override_filter_create,
 	.destroy = scene_override_filter_destroy,
 	.get_properties = scene_override_filter_properties,
+	.get_defaults = scene_override_filter_defaults,
 	.video_render = scene_override_filter_video_render,
 };

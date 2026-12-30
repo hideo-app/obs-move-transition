@@ -311,5 +311,7 @@ struct scene_override_info {
 	struct vec2 pos;
 	bool has_zoom;
 	float zoom; /* 1.0 = no zoom, like move_item.zoom */
+	bool has_transition;
+	char transition[256]; /* "None" = no transition */
 };
 bool get_scene_override(obs_sceneitem_t *item, bool appearing, struct scene_override_info *info);
