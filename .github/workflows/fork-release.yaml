@@ -1,0 +1,121 @@
+name: Fork release
+
+# Builds the Windows installer of a hideo fork tag and attaches it to a draft
+# release: review it on GitHub, then publish it.
+on:
+  push:
+    tags: ["*-hideo-fork-*"]
+  # For tags that were created before this workflow existed.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, for example 3.2.2-hideo-fork-1.0.3
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  # The headers set the oldest OBS version that loads the plugin.
+  OBS_HEADERS_VERSION: "33.0.1"
+  OBS_VERSION: "33.1.0"
+  OBS_SHA256: 1b2d33a68e3177683ea16e317952d6174628b396e4470c2ecbec28ba7bd87824
+
+jobs:
+  windows-x64:
+    name: Build the Windows installer
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check the tag name
+        id: version
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^(\d+\.\d+\.\d+)-hideo-fork-(\d+\.\d+\.\d+)$') {
+            throw "Not a fork release tag: $env:RELEASE_TAG"
+          }
+          "fork=$($Matches[2])" >> $env:GITHUB_OUTPUT
+
+      - name: Get the fork build files
+        uses: actions/checkout@v7
+        with:
+          path: tools
+          persist-credentials: false
+
+      - name: Get the tagged source
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          path: source
+          persist-credentials: false
+
+      - name: Get the OBS Studio headers
+        uses: actions/checkout@v7
+        with:
+          repository: obsproject/obs-studio
+          ref: ${{ env.OBS_HEADERS_VERSION }}
+          path: obs-src
+          submodules: false
+          persist-credentials: false
+
+      - name: Get the OBS Studio libraries
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe -fsSL --retry 3 -o obs.zip "https://github.com/obsproject/obs-studio/releases/download/$env:OBS_VERSION/OBS-Studio-$env:OBS_VERSION-Windows-x64.zip"
+          if ($LASTEXITCODE) { throw 'Cannot download OBS Studio' }
+          $actual = (Get-FileHash obs.zip -Algorithm SHA256).Hash
+          if ($actual -ne $env:OBS_SHA256) { throw "Checksum mismatch: $actual" }
+          7z x obs.zip -oobs-bin "bin\64bit\obs.dll" "bin\64bit\obs-frontend-api.dll" "bin\64bit\w32-pthreads.dll" -y
+          if ($LASTEXITCODE) { throw 'Cannot extract OBS Studio' }
+
+      - name: Configure
+        env:
+          FORK_VERSION: ${{ steps.version.outputs.fork }}
+        run: |
+          $root = $env:GITHUB_WORKSPACE.Replace('\', '/')
+          cmake -S tools/.github/fork -B build -G "Visual Studio 18 2026" -A x64 `
+            "-DMOVE_SRC_DIR=$root/source" "-DOBS_SRC_DIR=$root/obs-src" `
+            "-DOBS_BIN_DIR=$root/obs-bin/bin/64bit" "-DFORK_VERSION=$env:FORK_VERSION"
+
+      - name: Build
+        run: cmake --build build --config RelWithDebInfo --parallel --target installer
+
+      # Fails here if the tag does not match the version in buildspec.json.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: build/installer/Output/move-transition-${{ env.RELEASE_TAG }}.exe
+          if-no-files-found: error
+
+  release:
+    name: Create the draft release
+    needs: windows-x64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+
+      - name: Create the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          installer="move-transition-$RELEASE_TAG.exe"
+          sha256sum "$installer" > "$installer.sha256"
+          {
+            echo "Windows installer of the hideo fork of [Move](https://github.com/exeldro/obs-move-transition) by Exeldro."
+            echo
+            echo "Requires OBS Studio ${OBS_HEADERS_VERSION%.*} or later."
+            echo
+            echo "SHA256: \`$(cut -d ' ' -f 1 "$installer.sha256")\`"
+          } > notes.md
+          gh release create "$RELEASE_TAG" "$installer" "$installer.sha256" --draft --verify-tag \
+            --title "Move Transition ${RELEASE_TAG%%-*} (hideo fork ${RELEASE_TAG##*-})" --notes-file notes.md
